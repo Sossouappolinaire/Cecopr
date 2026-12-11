@@ -3,10 +3,10 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Icône générée automatiquement au build (dans build/generated/res)
+// Icône générée automatiquement au build (dans build/icon-res)
 // -> aucun dossier "res" n'est nécessaire dans le projet.
 // ---------------------------------------------------------------------------
-def genRes = new File(projectDir, 'build/generated/res')
+def genRes = new File(projectDir, 'build/icon-res')
 new File(genRes, 'drawable').mkdirs()
 new File(genRes, 'mipmap-anydpi-v26').mkdirs()
 
