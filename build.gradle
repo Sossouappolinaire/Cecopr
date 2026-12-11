@@ -1,0 +1,209 @@
+plugins {
+    id 'com.android.application' version '8.5.2'
+}
+
+// ---------------------------------------------------------------------------
+// Icône générée automatiquement au build (dans build/generated/res)
+// -> aucun dossier "res" n'est nécessaire dans le projet.
+// ---------------------------------------------------------------------------
+def genRes = new File(projectDir, 'build/generated/res')
+new File(genRes, 'drawable').mkdirs()
+new File(genRes, 'mipmap-anydpi-v26').mkdirs()
+
+new File(genRes, 'mipmap-anydpi-v26/ic_launcher.xml').text = '''<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+'''
+
+new File(genRes, 'drawable/ic_launcher_background.xml').text = '''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0" android:startY="0"
+                android:endX="108" android:endY="108">
+                <item android:offset="0" android:color="#FF07142B" />
+                <item android:offset="0.55" android:color="#FF164E9C" />
+                <item android:offset="1" android:color="#FF0FB5A8" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="38" android:centerY="30"
+                android:gradientRadius="75">
+                <item android:offset="0" android:color="#44FFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path
+        android:fillColor="#14FFFFFF"
+        android:pathData="M8,14h16v2h-16z M8,19h26v2h-26z M12,24h12v2h-12z M80,90h18v2h-18z M72,95h26v2h-26z M84,100h14v2h-14z" />
+</vector>
+'''
+
+new File(genRes, 'drawable/ic_launcher_foreground.xml').text = '''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:scaleX="0.72"
+        android:scaleY="0.72"
+        android:pivotX="54"
+        android:pivotY="54">
+
+        <!-- ombre portée -->
+        <path
+            android:fillColor="#66000000"
+            android:fillType="evenOdd"
+            android:pathData="M26.5,49 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0 M31.5,49 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0" />
+        <path
+            android:fillColor="#55000000"
+            android:pathData="M65.3,60.2 L89.3,84.2 L83.7,89.8 L59.7,65.8 Z" />
+
+        <!-- manche métallique -->
+        <path android:pathData="M62.8,57.2 L86.8,81.2 L81.2,86.8 L57.2,62.8 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="56" android:startY="62"
+                    android:endX="62" android:endY="56">
+                    <item android:offset="0" android:color="#FF2A3447" />
+                    <item android:offset="0.45" android:color="#FFC3CEDD" />
+                    <item android:offset="1" android:color="#FF1F2937" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#FF1F2937"
+            android:pathData="M79.5,84 a4.5,4.5 0 1,0 9,0 a4.5,4.5 0 1,0 -9,0 Z" />
+
+        <!-- verre de la loupe -->
+        <path android:pathData="M29,46 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="radial"
+                    android:centerX="40" android:centerY="37"
+                    android:gradientRadius="28">
+                    <item android:offset="0" android:color="#CC9BE7FF" />
+                    <item android:offset="0.55" android:color="#B31B84C8" />
+                    <item android:offset="1" android:color="#E60A2E5C" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- cadre métallique -->
+        <path
+            android:fillType="evenOdd"
+            android:pathData="M24,46 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0 M29,46 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="24" android:startY="24"
+                    android:endX="68" android:endY="68">
+                    <item android:offset="0" android:color="#FFF5F7FA" />
+                    <item android:offset="0.45" android:color="#FF9AA9BF" />
+                    <item android:offset="0.55" android:color="#FFE8EDF5" />
+                    <item android:offset="1" android:color="#FF55657F" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#66000000"
+            android:fillType="evenOdd"
+            android:pathData="M29,46 a17,17 0 1,0 34,0 a17,17 0 1,0 -34,0 M30.2,46 a15.8,15.8 0 1,0 31.6,0 a15.8,15.8 0 1,0 -31.6,0" />
+
+        <!-- code  < / >  -->
+        <path
+            android:pathData="M41,40 L35,46 L41,52"
+            android:strokeColor="#FF7CFFB2"
+            android:strokeWidth="2.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M51,40 L57,46 L51,52"
+            android:strokeColor="#FF7CFFB2"
+            android:strokeWidth="2.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M49,38.5 L43,53.5"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="2.2"
+            android:strokeLineCap="round" />
+
+        <!-- reflets du verre -->
+        <path
+            android:pathData="M34,40 A13,13 0 0,1 44,33"
+            android:strokeColor="#CCFFFFFF"
+            android:strokeWidth="2.2"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M57,52 A12,12 0 0,1 51,58"
+            android:strokeColor="#44FFFFFF"
+            android:strokeWidth="1.4"
+            android:strokeLineCap="round" />
+    </group>
+</vector>
+'''
+
+android {
+    namespace 'com.decompiler.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.decompiler.app'
+        minSdk 26
+        targetSdk 34
+        versionCode 2
+        versionName '2.0'
+        multiDexEnabled true
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['.']
+            java.filter.include('*.java')
+            res.srcDir(genRes)
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        coreLibraryDesugaringEnabled true
+    }
+
+    packaging {
+        resources {
+            pickFirsts += ['META-INF/INDEX.LIST', 'META-INF/io.netty.versions.properties']
+            excludes += ['META-INF/LICENSE*', 'META-INF/NOTICE*', 'META-INF/DEPENDENCIES', 'META-INF/*.md', 'META-INF/versions/**']
+        }
+    }
+}
+
+dependencies {
+    implementation 'io.github.skylot:jadx-core:1.5.0'
+    implementation 'io.github.skylot:jadx-dex-input:1.5.0'
+    implementation 'org.slf4j:slf4j-android:1.7.36'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
+}
