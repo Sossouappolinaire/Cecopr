@@ -5,10 +5,16 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -19,6 +25,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -48,9 +55,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.Locale;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 public class MainActivity extends Activity {
@@ -65,6 +74,55 @@ public class MainActivity extends Activity {
             "Compression en ZIP",
             "Enregistrement dans Téléchargements"
     };
+
+    static final String[] STAGE_SHORT = {"Analyse", "Décompilation", "Compression", "Enregistrement"};
+    // part de chaque étape dans l'anneau global
+    static final float[] STAGE_START = {0f, 0.08f, 0.85f, 0.97f};
+    static final float[] STAGE_END = {0.08f, 0.85f, 0.97f, 1f};
+
+    /** Petite barre de progression façon "téléchargement". */
+    static class MiniBar extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+        private float value = 0f, phase = 0f;
+        private boolean indet = false;
+        private int solid = 0;
+
+        MiniBar(Context c) { super(c); }
+
+        void set(float v) {
+            value = Math.max(0f, Math.min(1f, v));
+            indet = false;
+            invalidate();
+        }
+
+        void setIndeterminate(boolean b) { indet = b; invalidate(); }
+
+        void setSolid(int color) { solid = color; invalidate(); }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), rad = h / 2f;
+            p.setShader(null);
+            p.setColor(0xFF0F172A);
+            r.set(0, 0, w, h);
+            c.drawRoundRect(r, rad, rad, p);
+            if (solid != 0) p.setColor(solid);
+            else p.setShader(new LinearGradient(0, 0, Math.max(1f, w), 0, ACC2, ACC, Shader.TileMode.CLAMP));
+            if (indet) {
+                float seg = w * 0.35f;
+                float x = (w + seg) * phase - seg;
+                r.set(Math.max(0f, x), 0, Math.min(w, x + seg), h);
+                if (r.right > r.left) c.drawRoundRect(r, rad, rad, p);
+                phase += 0.012f;
+                if (phase > 1f) phase = 0f;
+                postInvalidateOnAnimation();
+            } else if (value > 0f) {
+                r.set(0, 0, Math.max(h, w * value), h);
+                c.drawRoundRect(r, rad, rad, p);
+            }
+        }
+    }
 
     static class AppItem {
         String name, pkg, apk, sizeText;
@@ -98,6 +156,24 @@ public class MainActivity extends Activity {
     private TextView ovName, ovPkg, ovStatus, btnCancel, btnOpen, btnShare;
     private RingView ring;
     private final TextView[] stageViews = new TextView[4];
+    private final TextView[] stagePct = new TextView[4];
+    private final TextView[] stageDetail = new TextView[4];
+    private final MiniBar[] stageBars = new MiniBar[4];
+    private int curStage = 0;
+    private volatile long lastUi = 0;
+
+    // progression "rampante" pour les étapes sans callback (chargement jadx)
+    private int creepStage = -1;
+    private float creepP, creepTo;
+    private String creepDetail;
+    private final Runnable creepTick = new Runnable() {
+        @Override public void run() {
+            if (creepStage < 0) return;
+            creepP += (creepTo - creepP) * 0.03f;
+            updateStage(creepStage, creepP, creepDetail);
+            ui.postDelayed(this, 250);
+        }
+    };
 
     private volatile boolean busy = false;
     private volatile boolean cancelled = false;
@@ -419,9 +495,30 @@ public class MainActivity extends Activity {
         stages.setBackground(round(CARD2, 16));
         stages.setPadding(dp(16), dp(12), dp(16), dp(12));
         for (int i = 0; i < 4; i++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(0, dp(5), 0, dp(5));
+
+            LinearLayout head = new LinearLayout(this);
+            head.setGravity(Gravity.CENTER_VERTICAL);
             stageViews[i] = tv("", 13, MUTED, false);
-            stageViews[i].setPadding(0, dp(4), 0, dp(4));
-            stages.addView(stageViews[i]);
+            stagePct[i] = tv("", 12, MUTED, true);
+            head.addView(stageViews[i], new LinearLayout.LayoutParams(0, -2, 1f));
+            head.addView(stagePct[i], new LinearLayout.LayoutParams(-2, -2));
+            row.addView(head, new LinearLayout.LayoutParams(-1, -2));
+
+            stageBars[i] = new MiniBar(this);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, dp(5));
+            blp.topMargin = dp(6);
+            row.addView(stageBars[i], blp);
+
+            stageDetail[i] = tv("", 11, MUTED, false);
+            stageDetail[i].setVisibility(View.GONE);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+            dlp.topMargin = dp(4);
+            row.addView(stageDetail[i], dlp);
+
+            stages.addView(row, new LinearLayout.LayoutParams(-1, -2));
         }
         LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(-1, -2);
         stlp.topMargin = dp(10);
@@ -429,6 +526,7 @@ public class MainActivity extends Activity {
 
         ovStatus = tv("", 12, MUTED, false);
         ovStatus.setGravity(Gravity.CENTER);
+        ovStatus.setTextIsSelectable(true);
         LinearLayout.LayoutParams oslp = new LinearLayout.LayoutParams(-1, -2);
         oslp.topMargin = dp(10);
         panel.addView(ovStatus, oslp);
@@ -506,26 +604,77 @@ public class MainActivity extends Activity {
     }
 
     private void setStage(int s) {
+        stopCreep();
+        curStage = s;
         for (int i = 0; i < 4; i++) {
             TextView t = stageViews[i];
+            MiniBar bar = stageBars[i];
+            bar.setSolid(0);
             if (i < s) {
                 t.setText("✔   " + STAGES[i]);
                 t.setTextColor(OK);
+                stagePct[i].setText("100 %");
+                stagePct[i].setTextColor(OK);
+                bar.set(1f);
+                bar.setSolid(OK);
+                stageDetail[i].setVisibility(View.GONE);
             } else if (i == s) {
                 t.setText("●   " + STAGES[i] + "…");
                 t.setTextColor(ACC);
+                stagePct[i].setText("0 %");
+                stagePct[i].setTextColor(ACC);
+                bar.setIndeterminate(true);
+                stageDetail[i].setText("");
+                stageDetail[i].setVisibility(View.GONE);
             } else {
                 t.setText("○   " + STAGES[i]);
                 t.setTextColor(MUTED);
+                stagePct[i].setText("");
+                bar.set(0f);
+                stageDetail[i].setVisibility(View.GONE);
             }
         }
     }
 
-    private void postProgress(final float p, final String label) {
-        ui.post(() -> {
-            ring.setProgress(p);
-            ring.setLabel(label);
-        });
+    /** Met à jour la barre de l'étape (thread UI). p entre 0 et 1. */
+    private void updateStage(int st, float p, String detail) {
+        if (st != curStage || st < 0 || st > 3) return;
+        p = Math.max(0f, Math.min(1f, p));
+        stageBars[st].set(p);
+        stagePct[st].setText((int) (p * 100f) + " %");
+        if (detail != null) {
+            stageDetail[st].setText(detail);
+            stageDetail[st].setVisibility(View.VISIBLE);
+        }
+        ring.setProgress(STAGE_START[st] + (STAGE_END[st] - STAGE_START[st]) * p);
+        ring.setLabel(STAGE_SHORT[st]);
+    }
+
+    /** Appelable depuis le thread de travail (limité à ~8 mises à jour / seconde). */
+    private void postStage(final int st, final float p, final String detail, boolean force) {
+        long now = SystemClock.uptimeMillis();
+        if (!force && now - lastUi < 120) return;
+        lastUi = now;
+        ui.post(() -> updateStage(st, p, detail));
+    }
+
+    private void startCreep(int st, float from, float to, String detail) {
+        creepStage = st;
+        creepP = from;
+        creepTo = to;
+        creepDetail = detail;
+        ui.removeCallbacks(creepTick);
+        ui.post(creepTick);
+    }
+
+    private void stopCreep() {
+        creepStage = -1;
+        ui.removeCallbacks(creepTick);
+    }
+
+    private static String fmtDur(long sec) {
+        if (sec < 60) return sec + " s";
+        return (sec / 60) + " min " + (sec % 60) + " s";
     }
 
     @Override
@@ -620,12 +769,14 @@ public class MainActivity extends Activity {
                 deleteRec(out);
                 out.mkdirs();
                 try {
-                    runJadx(a.apk, out, false);
+                    runJadx(a.apk, out, false, true);
                 } catch (Cancelled c) {
                     throw c;
                 } catch (Throwable first) {
                     if (cancelled) throw new Cancelled();
+                    android.util.Log.e("Decompileur", "Échec 1", first);
                     ui.post(() -> {
+                        stopCreep();
                         ring.setIndeterminate(true);
                         ring.setLabel("Nouvel essai");
                         setStage(0);
@@ -633,14 +784,22 @@ public class MainActivity extends Activity {
                     });
                     deleteRec(out);
                     out.mkdirs();
-                    runJadx(a.apk, out, true);
+                    try {
+                        runJadx(a.apk, out, true, false);
+                    } catch (Cancelled c2) {
+                        throw c2;
+                    } catch (Throwable second) {
+                        android.util.Log.e("Decompileur", "Échec 2", second);
+                        throw new Exception("Essai 1 : " + describe(first)
+                                + "\nEssai 2 : " + describe(second));
+                    }
                 }
                 if (cancelled) throw new Cancelled();
 
                 // ---- ZIP
                 ui.post(() -> {
                     setStage(2);
-                    ring.setProgress(0.85f);
+                    ring.setProgress(STAGE_START[2]);
                     ring.setLabel("Compression");
                     ovStatus.setText("Création de l'archive ZIP…");
                 });
@@ -650,7 +809,7 @@ public class MainActivity extends Activity {
                 // ---- Export
                 ui.post(() -> {
                     setStage(3);
-                    ring.setProgress(0.97f);
+                    ring.setProgress(STAGE_START[3]);
                     ring.setLabel("Enregistrement");
                     ovStatus.setText("Copie dans Téléchargements…");
                 });
@@ -672,10 +831,15 @@ public class MainActivity extends Activity {
                 final boolean wasCancelled = cancelled || e instanceof Cancelled;
                 String m = e instanceof OutOfMemoryError
                         ? "Mémoire insuffisante : cette application est trop volumineuse."
-                        : String.valueOf(e);
-                if (m.length() > 220) m = m.substring(0, 220) + "…";
+                        : (e instanceof Exception && e.getClass() == Exception.class
+                                ? String.valueOf(e.getMessage()) : describe(e));
+                if (m.length() > 700) m = m.substring(0, 700) + "…";
                 final String msg = m;
                 ui.post(() -> {
+                    stopCreep();
+                    int cs = Math.max(0, Math.min(3, curStage));
+                    stageBars[cs].set(stageBars[cs].value);
+                    if (!wasCancelled) stageBars[cs].setSolid(BAD);
                     ring.setError(!wasCancelled);
                     ring.setIndeterminate(false);
                     ring.setLabel(wasCancelled ? "Annulé" : "Échec");
@@ -697,7 +861,58 @@ public class MainActivity extends Activity {
         worker.start();
     }
 
-    private void runJadx(String apk, File out, boolean skipRes) throws Exception {
+    private static String describe(Throwable t) {
+        String r = t.getClass().getSimpleName() + ": " + t.getMessage();
+        Throwable root = t;
+        int guard = 0;
+        while (root.getCause() != null && root.getCause() != root && guard++ < 10) root = root.getCause();
+        if (root != t) r += "  ← " + root.getClass().getSimpleName() + ": " + root.getMessage();
+        StackTraceElement[] st = root.getStackTrace();
+        if (st.length > 0) r += "  @ " + st[0];
+        return r;
+    }
+
+    /** Étape 1a : lecture complète de l'APK avec progression réelle (octets lus). */
+    private void scanApk(String apk) throws Exception {
+        byte[] buf = new byte[32768];
+        try (ZipFile z = new ZipFile(apk)) {
+            long total = 0;
+            int files = 0, dex = 0;
+            Enumeration<? extends ZipEntry> en = z.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry e = en.nextElement();
+                files++;
+                total += Math.max(0, e.getSize());
+                if (e.getName().endsWith(".dex")) dex++;
+            }
+            final int nFiles = files, nDex = dex;
+            final long tot = Math.max(1, total);
+            long read = 0;
+            int i = 0;
+            en = z.entries();
+            while (en.hasMoreElements()) {
+                if (cancelled) throw new Cancelled();
+                ZipEntry e = en.nextElement();
+                i++;
+                try (InputStream in = z.getInputStream(e)) {
+                    int r;
+                    while ((r = in.read(buf)) > 0) {
+                        read += r;
+                        if (cancelled) throw new Cancelled();
+                    }
+                }
+                postStage(0, 0.5f * Math.min(1f, (float) read / tot),
+                        i + " / " + nFiles + " fichiers · " + fmtSize(read) + " / " + fmtSize(tot)
+                                + " · " + nDex + " dex", false);
+            }
+        }
+    }
+
+    private void runJadx(String apk, File out, boolean skipRes, boolean scan) throws Exception {
+        if (scan) scanApk(apk);
+        if (cancelled) throw new Cancelled();
+        ui.post(() -> startCreep(0, scan ? 0.5f : 0f, 0.97f, "Chargement des classes et ressources…"));
+
         JadxArgs args = new JadxArgs();
         args.setInputFile(new File(apk));
         args.setOutDir(out);
@@ -709,14 +924,18 @@ public class MainActivity extends Activity {
             if (cancelled) throw new Cancelled();
             ui.post(() -> {
                 setStage(1);
-                ring.setProgress(0.08f);
-                ring.setLabel("Décompilation");
                 ovStatus.setText("Décompilation du code Java…");
             });
+            final long t0 = SystemClock.uptimeMillis();
             d.save(300, (done, total) -> {
                 if (cancelled) throw new Cancelled();
                 float f = total > 0 ? (float) done / total : 0f;
-                postProgress(0.08f + 0.77f * f, "Décompilation");
+                String det = done + " / " + total + " classes";
+                long el = (SystemClock.uptimeMillis() - t0) / 1000;
+                if (f > 0.03f && f < 1f) {
+                    det += " · reste ~" + fmtDur((long) (el * (1f - f) / f));
+                }
+                postStage(1, f, det, total > 0 && done >= total);
             });
         }
     }
@@ -725,6 +944,10 @@ public class MainActivity extends Activity {
         List<File> files = new ArrayList<>();
         collect(dir, files);
         int n = Math.max(1, files.size());
+        long totalBytes = 0;
+        for (File f : files) totalBytes += f.length();
+        final long tot = Math.max(1, totalBytes);
+        long done = 0;
         byte[] buf = new byte[16384];
         try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zip))) {
             int i = 0;
@@ -734,11 +957,15 @@ public class MainActivity extends Activity {
                 zos.putNextEntry(new ZipEntry(rel));
                 try (InputStream in = new FileInputStream(f)) {
                     int r;
-                    while ((r = in.read(buf)) > 0) zos.write(buf, 0, r);
+                    while ((r = in.read(buf)) > 0) {
+                        zos.write(buf, 0, r);
+                        done += r;
+                    }
                 }
                 zos.closeEntry();
                 i++;
-                if (i % 20 == 0 || i == n) postProgress(0.85f + 0.12f * i / n, "Compression");
+                postStage(2, (float) done / tot,
+                        i + " / " + n + " fichiers · " + fmtSize(done) + " / " + fmtSize(tot), i == n);
             }
         }
     }
@@ -754,6 +981,7 @@ public class MainActivity extends Activity {
 
     private Uri saveToDownloads(File zip, String name) throws Exception {
         byte[] buf = new byte[16384];
+        final long tot = Math.max(1, zip.length());
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put(MediaStore.Downloads.DISPLAY_NAME, name);
@@ -762,8 +990,7 @@ public class MainActivity extends Activity {
             Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
             try (OutputStream os = getContentResolver().openOutputStream(u);
                  InputStream in = new FileInputStream(zip)) {
-                int n;
-                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                copyWithProgress(in, os, buf, tot);
             }
             return u;
         } else {
@@ -771,11 +998,22 @@ public class MainActivity extends Activity {
             dir.mkdirs();
             try (OutputStream os = new FileOutputStream(new File(dir, name));
                  InputStream in = new FileInputStream(zip)) {
-                int n;
-                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                copyWithProgress(in, os, buf, tot);
             }
             return null;
         }
+    }
+
+    private void copyWithProgress(InputStream in, OutputStream os, byte[] buf, long tot) throws Exception {
+        long done = 0;
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            if (cancelled) throw new Cancelled();
+            os.write(buf, 0, n);
+            done += n;
+            postStage(3, (float) done / tot, fmtSize(done) + " / " + fmtSize(tot), false);
+        }
+        postStage(3, 1f, fmtSize(tot) + " / " + fmtSize(tot), true);
     }
 
     private void deleteRec(File f) {

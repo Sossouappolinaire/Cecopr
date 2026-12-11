@@ -208,9 +208,53 @@ android {
     }
 }
 
+// ---------------------------------------------------------------------------
+// jadx : on récupère les jars, puis on RETIRE la classe jadx.core.xmlgen.XmlSecurity
+// (elle plante sur Android : NoClassDefFoundError). Une version compatible est fournie
+// dans XmlSecurity.java à la racine du projet.
+// ---------------------------------------------------------------------------
+configurations {
+    jadxRaw {
+        canBeConsumed = false
+        canBeResolved = true
+        exclude group: 'org.slf4j'
+    }
+}
+
+def jadxLibs = new File(projectDir, 'build/jadx-libs')
+
+def patchJadx = tasks.register('patchJadx') {
+    inputs.files(configurations.jadxRaw)
+    outputs.dir(jadxLibs)
+    doLast {
+        jadxLibs.deleteDir()
+        jadxLibs.mkdirs()
+        configurations.jadxRaw.files.each { File f ->
+            File dst = new File(jadxLibs, f.name)
+            def zin = new java.util.zip.ZipFile(f)
+            def zout = new java.util.zip.ZipOutputStream(new FileOutputStream(dst))
+            try {
+                for (def en = zin.entries(); en.hasMoreElements();) {
+                    def e = en.nextElement()
+                    if (e.name.startsWith('jadx/core/xmlgen/XmlSecurity')) continue
+                    zout.putNextEntry(new java.util.zip.ZipEntry(e.name))
+                    if (!e.isDirectory()) {
+                        zin.getInputStream(e).withStream { ins -> zout << ins }
+                    }
+                    zout.closeEntry()
+                }
+            } finally {
+                zout.close()
+                zin.close()
+            }
+        }
+    }
+}
+
 dependencies {
-    implementation 'io.github.skylot:jadx-core:1.5.0'
-    implementation 'io.github.skylot:jadx-dex-input:1.5.0'
+    jadxRaw 'io.github.skylot:jadx-core:1.5.0'
+    jadxRaw 'io.github.skylot:jadx-dex-input:1.5.0'
+    implementation fileTree(dir: jadxLibs, include: ['*.jar']).builtBy(patchJadx)
     implementation 'org.slf4j:slf4j-android:1.7.36'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
 }
