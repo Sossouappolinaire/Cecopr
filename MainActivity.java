@@ -971,7 +971,6 @@ public class MainActivity extends Activity {
         args.setShowInconsistentCode(true);
         args.setCodeCache(new NoOpCodeCache());   // ne garde pas tout le code en mémoire
         args.setDebugInfo(false);
-        args.setInlineAnonymous(false);
         args.setInlineMethods(false);
         args.setReplaceConsts(false);
         try (JadxDecompiler d = new JadxDecompiler(args)) {
