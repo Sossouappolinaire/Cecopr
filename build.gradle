@@ -6,6 +6,14 @@ plugins {
 // Icône générée automatiquement au build (dans build/icon-res)
 // -> aucun dossier "res" n'est nécessaire dans le projet.
 // ---------------------------------------------------------------------------
+// Les fichiers .java placés à la racine sont copiés dans build/java-src avant la compilation
+def genJava = new File(projectDir, 'build/java-src')
+genJava.deleteDir()
+genJava.mkdirs()
+projectDir.listFiles().findAll { it.isFile() && it.name.endsWith('.java') }.each { f ->
+    new File(genJava, f.name).bytes = f.bytes
+}
+
 def genRes = new File(projectDir, 'build/icon-res')
 new File(genRes, 'drawable').mkdirs()
 new File(genRes, 'mipmap-anydpi-v26').mkdirs()
@@ -181,8 +189,7 @@ android {
     sourceSets {
         main {
             manifest.srcFile 'AndroidManifest.xml'
-            java.srcDirs = ['.']
-            java.filter.include('*.java')
+            java.srcDir(genJava)
             res.srcDir(genRes)
         }
     }
