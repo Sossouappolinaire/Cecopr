@@ -3,6 +3,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,6 +18,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+
+      # 1) Si le dossier libs/ est vide : téléchargement automatique des bibliothèques
+      #    puis enregistrement dans le dépôt (les prochains builds les réutilisent).
+      - name: Télécharger et enregistrer les bibliothèques dans libs/
+        run: |
+          if ls libs/*.jar >/dev/null 2>&1; then
+            echo "libs/ déjà présent : mode hors ligne"
+            exit 0
+          fi
+          for i in 1 2 3; do
+            gradle exportLibs --no-daemon && break
+            echo "Échec, nouvel essai dans 30 s ($i/3)"
+            sleep 30
+          done
+          ls libs/*.jar
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add libs
+          git commit -m "Ajout automatique des bibliothèques (libs/) [skip ci]" || true
+          git push || echo "Push impossible (droits d'écriture ?), le build continue quand même"
+
+      # 2) Compilation (utilise libs/ si présent)
       - name: Build (3 essais en cas d'erreur réseau)
         run: |
           for i in 1 2 3; do
@@ -27,3 +52,7 @@ jobs:
         with:
           name: Decompileur-APK
           path: build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libs-hors-ligne
+          path: libs/*.jar
