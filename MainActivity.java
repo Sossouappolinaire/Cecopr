@@ -47,6 +47,7 @@ import android.widget.Toast;
 
 import jadx.api.JadxArgs;
 import jadx.api.JadxDecompiler;
+import jadx.api.impl.NoOpCodeCache;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -68,11 +69,13 @@ public class MainActivity extends Activity {
     static final int ACC = 0xFF22D3EE, ACC2 = 0xFF6366F1, OK = 0xFF34D399, BAD = 0xFFF87171;
     static final int TXT = 0xFFE5E7EB, MUTED = 0xFF94A3B8, AMBER = 0xFFF59E0B;
 
+    static final String FOLDER = "Kouamé compilé";
+
     static final String[] STAGES = {
             "Analyse de l'APK",
             "Décompilation du code",
             "Compression en ZIP",
-            "Enregistrement dans Téléchargements"
+            "Enregistrement dans Kouamé compilé"
     };
 
     static final String[] STAGE_SHORT = {"Analyse", "Décompilation", "Compression", "Enregistrement"};
@@ -166,12 +169,19 @@ public class MainActivity extends Activity {
     private int creepStage = -1;
     private float creepP, creepTo;
     private String creepDetail;
+    private long creepT0;
     private final Runnable creepTick = new Runnable() {
         @Override public void run() {
             if (creepStage < 0) return;
-            creepP += (creepTo - creepP) * 0.03f;
-            updateStage(creepStage, creepP, creepDetail);
-            ui.postDelayed(this, 250);
+            creepP += (creepTo - creepP) * 0.01f;
+            Runtime rt = Runtime.getRuntime();
+            long used = (rt.totalMemory() - rt.freeMemory()) >> 20;
+            long max = rt.maxMemory() >> 20;
+            String d = creepDetail + "\nÉcoulé : " + fmtDur((SystemClock.uptimeMillis() - creepT0) / 1000)
+                    + " · Mémoire : " + used + " / " + max + " Mo";
+            if (used > max * 0.92) d += "\n⚠ Mémoire presque saturée : application très volumineuse";
+            updateStage(creepStage, creepP, d);
+            ui.postDelayed(this, 500);
         }
     };
 
@@ -360,10 +370,42 @@ public class MainActivity extends Activity {
         header.setTranslationY(-dp(30));
         header.animate().alpha(1f).translationY(0f).setDuration(450).start();
 
-        if (Build.VERSION.SDK_INT < 29) {
-            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
-        }
+        askStorageOnce();
         new Thread(this::loadApps).start();
+    }
+
+    private boolean storageOk() {
+        return Build.VERSION.SDK_INT >= 29
+                || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** À l'ouverture : propose l'enregistrement automatique dans « Kouamé compilé ». */
+    private void askStorageOnce() {
+        final android.content.SharedPreferences sp = getSharedPreferences("prefs", MODE_PRIVATE);
+        if (sp.getBoolean("auto_save", false) && storageOk()) return;
+        ui.post(() -> new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Enregistrement automatique")
+                .setMessage("Les codes décompilés seront enregistrés automatiquement (en ZIP) dans le dossier « "
+                        + FOLDER + " » de Téléchargements.\n\nAutoriser ?")
+                .setCancelable(false)
+                .setPositiveButton("Autoriser", (d, w) -> {
+                    sp.edit().putBoolean("auto_save", true).apply();
+                    if (!storageOk()) {
+                        requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+                    }
+                })
+                .setNegativeButton("Plus tard", null)
+                .show());
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code == 1 && !storageOk()) {
+            Toast.makeText(this, "Sans autorisation, l'enregistrement dans « " + FOLDER + " » est impossible",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void refreshChips() {
@@ -531,7 +573,7 @@ public class MainActivity extends Activity {
         oslp.topMargin = dp(10);
         panel.addView(ovStatus, oslp);
 
-        btnOpen = pill("Ouvrir Téléchargements", ACC2, ACC, 14);
+        btnOpen = pill("Ouvrir le dossier Téléchargements", ACC2, ACC, 14);
         btnShare = pill("Partager le ZIP", 0xFF10B981, OK, 14);
         btnCancel = pill("Annuler", 0xFF334155, 0xFF475569, 14);
         for (TextView t : new TextView[]{btnOpen, btnShare, btnCancel}) {
@@ -544,7 +586,7 @@ public class MainActivity extends Activity {
             try {
                 startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));
             } catch (Exception e) {
-                Toast.makeText(this, "Ouvrez le dossier Téléchargements de votre téléphone", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Ouvrez Téléchargements > Kouamé compilé sur votre téléphone", Toast.LENGTH_LONG).show();
             }
         });
         btnShare.setOnClickListener(v -> {
@@ -663,6 +705,7 @@ public class MainActivity extends Activity {
         creepP = from;
         creepTo = to;
         creepDetail = detail;
+        creepT0 = SystemClock.uptimeMillis();
         ui.removeCallbacks(creepTick);
         ui.post(creepTick);
     }
@@ -748,7 +791,7 @@ public class MainActivity extends Activity {
         }
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(a.name)
-                .setMessage("Décompiler cette application et enregistrer le code source (ZIP) dans Téléchargements ?\n\nTaille de l'APK : " + a.sizeText)
+                .setMessage("Décompiler cette application et enregistrer le code source (ZIP) dans le dossier « Kouamé compilé » (Téléchargements) ?\n\nTaille de l'APK : " + a.sizeText)
                 .setPositiveButton("Décompiler", (d, w) -> startDecompile(a))
                 .setNegativeButton("Annuler", null)
                 .show();
@@ -756,6 +799,10 @@ public class MainActivity extends Activity {
 
     private void startDecompile(final AppItem a) {
         if (busy) return;
+        if (!storageOk()) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+            return;
+        }
         busy = true;
         cancelled = false;
         resultUri = null;
@@ -769,7 +816,8 @@ public class MainActivity extends Activity {
                 deleteRec(out);
                 out.mkdirs();
                 try {
-                    runJadx(a.apk, out, false, true);
+                    boolean big = new File(a.apk).length() > 60L * 1024 * 1024;
+                    runJadx(a.apk, out, big, true);
                 } catch (Cancelled c) {
                     throw c;
                 } catch (Throwable first) {
@@ -811,11 +859,11 @@ public class MainActivity extends Activity {
                     setStage(3);
                     ring.setProgress(STAGE_START[3]);
                     ring.setLabel("Enregistrement");
-                    ovStatus.setText("Copie dans Téléchargements…");
+                    ovStatus.setText("Copie dans Kouamé compilé…");
                 });
                 final Uri uri = saveToDownloads(zip, a.pkg + "_source.zip");
                 resultUri = uri;
-                final String where = "Téléchargements/" + a.pkg + "_source.zip";
+                final String where = "Téléchargements/" + FOLDER + "/" + a.pkg + "_source.zip";
 
                 ui.post(() -> {
                     ring.setProgress(1f);
@@ -911,7 +959,9 @@ public class MainActivity extends Activity {
     private void runJadx(String apk, File out, boolean skipRes, boolean scan) throws Exception {
         if (scan) scanApk(apk);
         if (cancelled) throw new Cancelled();
-        ui.post(() -> startCreep(0, scan ? 0.5f : 0f, 0.97f, "Chargement des classes et ressources…"));
+        final String what = skipRes ? "Chargement des classes (sans ressources)…" : "Chargement des classes et ressources…";
+        ui.post(() -> startCreep(0, scan ? 0.5f : 0f, 0.97f,
+                what + "\nPeut durer plusieurs minutes sur une grosse application."));
 
         JadxArgs args = new JadxArgs();
         args.setInputFile(new File(apk));
@@ -919,6 +969,11 @@ public class MainActivity extends Activity {
         args.setSkipResources(skipRes);
         args.setThreadsCount(2);
         args.setShowInconsistentCode(true);
+        args.setCodeCache(new NoOpCodeCache());   // ne garde pas tout le code en mémoire
+        args.setDebugInfo(false);
+        args.setInlineAnonymous(false);
+        args.setInlineMethods(false);
+        args.setReplaceConsts(false);
         try (JadxDecompiler d = new JadxDecompiler(args)) {
             d.load();
             if (cancelled) throw new Cancelled();
@@ -986,7 +1041,8 @@ public class MainActivity extends Activity {
             ContentValues v = new ContentValues();
             v.put(MediaStore.Downloads.DISPLAY_NAME, name);
             v.put(MediaStore.Downloads.MIME_TYPE, "application/zip");
-            v.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            v.put(MediaStore.Downloads.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER);
             Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
             try (OutputStream os = getContentResolver().openOutputStream(u);
                  InputStream in = new FileInputStream(zip)) {
@@ -994,7 +1050,8 @@ public class MainActivity extends Activity {
             }
             return u;
         } else {
-            File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            File dir = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS), FOLDER);
             dir.mkdirs();
             try (OutputStream os = new FileOutputStream(new File(dir, name));
                  InputStream in = new FileInputStream(zip)) {

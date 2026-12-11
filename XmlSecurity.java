@@ -23,6 +23,11 @@ public class XmlSecurity {
         }
     }
 
+    /** Appelée par ResourceStorage.setAppPackage : renvoie le nom de package tel quel. */
+    public static String verifyAppPackage(String appPackage) {
+        return appPackage;
+    }
+
     /** Nom utilisé par jadx 1.5.0 (ManifestAttributes.loadXML). */
     public static DocumentBuilderFactory getDBF() throws ParserConfigurationException {
         return getSecureDbf();
