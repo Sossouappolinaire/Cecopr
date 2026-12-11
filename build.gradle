@@ -223,13 +223,31 @@ configurations {
 
 def jadxLibs = new File(projectDir, 'build/jadx-libs')
 
+// Mode hors ligne : si le dossier libs/ contient des .jar, on les utilise au lieu de Maven.
+// (pour les remplir : gradle exportLibs  -> voir le workflow GitHub, artefact "libs-hors-ligne")
+def offlineDir = new File(projectDir, 'libs')
+def offlineJars = offlineDir.isDirectory() ? offlineDir.listFiles({ File f -> f.name.endsWith('.jar') } as FileFilter) : new File[0]
+def offline = offlineJars.length > 0
+
+configurations {
+    offlineAll {
+        canBeConsumed = false
+        canBeResolved = true
+    }
+}
+tasks.register('exportLibs', Copy) {
+    from configurations.offlineAll
+    into offlineDir
+}
+
 def patchJadx = tasks.register('patchJadx') {
-    inputs.files(configurations.jadxRaw)
+    if (offline) inputs.files(offlineJars) else inputs.files(configurations.jadxRaw)
     outputs.dir(jadxLibs)
     doLast {
         jadxLibs.deleteDir()
         jadxLibs.mkdirs()
-        configurations.jadxRaw.files.each { File f ->
+        def sources = offline ? offlineJars.toList() : configurations.jadxRaw.files
+        sources.each { File f ->
             File dst = new File(jadxLibs, f.name)
             def zin = new java.util.zip.ZipFile(f)
             def zout = new java.util.zip.ZipOutputStream(new FileOutputStream(dst))
@@ -252,9 +270,14 @@ def patchJadx = tasks.register('patchJadx') {
 }
 
 dependencies {
-    jadxRaw 'io.github.skylot:jadx-core:1.5.0'
-    jadxRaw 'io.github.skylot:jadx-dex-input:1.5.0'
+    offlineAll 'io.github.skylot:jadx-core:1.5.0'
+    offlineAll 'io.github.skylot:jadx-dex-input:1.5.0'
+    offlineAll 'org.slf4j:slf4j-android:1.7.36'
+    if (!offline) {
+        jadxRaw 'io.github.skylot:jadx-core:1.5.0'
+        jadxRaw 'io.github.skylot:jadx-dex-input:1.5.0'
+        implementation 'org.slf4j:slf4j-android:1.7.36'
+    }
     implementation fileTree(dir: jadxLibs, include: ['*.jar']).builtBy(patchJadx)
-    implementation 'org.slf4j:slf4j-android:1.7.36'
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
 }
