@@ -163,6 +163,27 @@ public class MainActivity extends Activity {
     private final TextView[] stageDetail = new TextView[4];
     private final MiniBar[] stageBars = new MiniBar[4];
     private int curStage = 0;
+    private volatile boolean fastMode = true;
+    private volatile String currentPkg = "";
+
+    static final String[] LIB_PREFIXES = {
+            "android.", "androidx.", "kotlin.", "kotlinx.", "java.", "javax.", "j$.", "com.android.",
+            "com.google.", "com.facebook.", "com.squareup.", "okhttp3.", "okio.", "retrofit2.",
+            "io.reactivex.", "rx.", "org.apache.", "org.jetbrains.", "org.intellij.", "org.json.",
+            "org.slf4j.", "org.bouncycastle.", "org.greenrobot.", "org.chromium.", "org.conscrypt.",
+            "com.bumptech.", "com.fasterxml.", "com.airbnb.", "com.unity3d.", "com.applovin.",
+            "com.ironsource.", "com.mbridge.", "com.vungle.", "com.chartboost.", "com.adcolony.",
+            "com.inmobi.", "com.startapp.", "com.appsflyer.", "com.adjust.", "com.amazon.",
+            "io.sentry.", "io.grpc.", "io.netty.", "dagger.", "butterknife.", "coil.", "com.bytedance.",
+            "com.pangle.", "com.tencent.", "com.huawei.", "com.mopub.", "com.moloco.", "com.smaato.",
+            "com.fyber.", "com.my.target.", "com.yandex.", "com.criteo.", "net.pubnative."
+    };
+
+    private static boolean isLib(String cls, String appPkg) {
+        if (appPkg != null && !appPkg.isEmpty() && cls.startsWith(appPkg + ".")) return false;
+        for (String p : LIB_PREFIXES) if (cls.startsWith(p)) return true;
+        return false;
+    }
     private volatile long lastUi = 0;
 
     // progression "rampante" pour les étapes sans callback (chargement jadx)
@@ -789,10 +810,25 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Une décompilation est déjà en cours", Toast.LENGTH_SHORT).show();
             return;
         }
+        final android.content.SharedPreferences sp = getSharedPreferences("prefs", MODE_PRIVATE);
+        final android.widget.CheckBox cb = new android.widget.CheckBox(this);
+        cb.setText("Mode rapide : ignorer les bibliothèques (Google, Facebook, AndroidX, pubs…)");
+        cb.setTextColor(0xFFE2E8F0);
+        cb.setChecked(sp.getBoolean("fast", true));
+        cb.setPadding(dp(8), dp(8), dp(8), dp(8));
+        FrameLayout box = new FrameLayout(this);
+        box.setPadding(dp(20), dp(4), dp(20), 0);
+        box.addView(cb);
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(a.name)
                 .setMessage("Décompiler cette application et enregistrer le code source (ZIP) dans le dossier « Kouamé compilé » (Téléchargements) ?\n\nTaille de l'APK : " + a.sizeText)
-                .setPositiveButton("Décompiler", (d, w) -> startDecompile(a))
+                .setView(box)
+                .setPositiveButton("Décompiler", (d, w) -> {
+                    fastMode = cb.isChecked();
+                    currentPkg = a.pkg;
+                    sp.edit().putBoolean("fast", fastMode).apply();
+                    startDecompile(a);
+                })
                 .setNegativeButton("Annuler", null)
                 .show();
     }
@@ -967,7 +1003,17 @@ public class MainActivity extends Activity {
         args.setInputFile(new File(apk));
         args.setOutDir(out);
         args.setSkipResources(skipRes);
-        args.setThreadsCount(2);
+        args.setThreadsCount(Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors())));
+        if (fastMode) {
+            final String appPkg = currentPkg;
+            try {   // par réflexion : sans risque si la méthode n'existe pas dans cette version
+                java.util.function.Predicate<String> keep = cls -> !isLib(cls, appPkg);
+                JadxArgs.class.getMethod("setClassFilter", java.util.function.Predicate.class)
+                        .invoke(args, keep);
+            } catch (Throwable t) {
+                android.util.Log.w("Decompileur", "Filtre de classes indisponible", t);
+            }
+        }
         args.setShowInconsistentCode(true);
         args.setCodeCache(new NoOpCodeCache());   // ne garde pas tout le code en mémoire
         args.setDebugInfo(false);
